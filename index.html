@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#05070d" />
+    <link rel="icon" href="data:," />
+    <title>Trilha das Letras</title>
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game-canvas" aria-label="Área do jogo 3D"></canvas>
+      <div class="hud">
+        <strong class="hud-title">TRILHA DAS LETRAS</strong>
+        <div id="region-label" class="region-label">REGIÃO 1 DE 5</div>
+        <div class="hud-word-label">PALAVRA ATUAL</div>
+        <div id="current-word" class="current-word" aria-label="Palavra atual"></div>
+        <div id="lives" class="lives" aria-live="polite">Vidas: 3</div>
+        <div id="feedback" class="feedback" aria-live="polite"></div>
+        <div class="hud-controls">WASD ou setas: mover · Espaço: pular<br />Mova mouse/touchpad: câmera · Esc: cursor</div>
+      </div>
+      <div id="start-screen" class="screen">
+        <div class="screen-card">
+          <h1>Trilha das Letras</h1>
+          <p>Explore a floresta e forme as palavras na ordem correta.</p>
+          <button id="play-button" type="button">JOGAR</button>
+        </div>
+      </div>
+      <div id="instructions-screen" class="screen hidden">
+        <div class="screen-card">
+          <h2>Como jogar</h2>
+          <p>Encontre as letras na ordem mostrada na tela.</p>
+          <p>Use WASD para explorar. As setas também funcionam.</p>
+          <p>Mova o mouse ou dedo no touchpad para girar a câmera, sem segurar botão. Esc libera o cursor; clique no cenário para capturá-lo novamente.</p>
+          <button id="ready-button" type="button">ENTENDI</button>
+        </div>
+      </div>
+      <div id="end-screen" class="screen hidden">
+        <div class="screen-card">
+          <h2>Fase concluída!</h2>
+          <p>Você formou SOL, GATO, CASA, LUA e FLOR.</p>
+          <button id="replay-button" type="button">Jogar novamente</button>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
