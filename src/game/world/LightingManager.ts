@@ -12,12 +12,12 @@ export class LightingManager {
     const multiplier = GameConfig.lighting.brightnessMultiplier;
 
     const ambientLight = new HemisphericLight("ambient-light", Vector3.Up(), scene);
-    ambientLight.diffuse = new Color3(0.72, 0.75, 0.82);
-    ambientLight.groundColor = new Color3(0.02, 0.025, 0.04);
+    ambientLight.diffuse = new Color3(0.58, 0.66, 0.76);
+    ambientLight.groundColor = new Color3(0.012, 0.018, 0.026);
     ambientLight.intensity = GameConfig.lighting.ambientBaseIntensity * multiplier;
 
     this.playerLight = new PointLight("player-light", Vector3.Zero(), scene);
-    this.playerLight.diffuse = new Color3(1.0, 0.92, 0.72);
+    this.playerLight.diffuse = new Color3(1.0, 0.87, 0.64);
     this.playerLight.intensity = GameConfig.lighting.playerBaseIntensity * multiplier;
     this.playerLight.range = GameConfig.lighting.playerRange;
   }

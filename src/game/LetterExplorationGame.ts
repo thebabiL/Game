@@ -8,8 +8,15 @@ import { ThirdPersonCameraController } from "./camera/ThirdPersonCameraControlle
 import { LightingManager } from "./world/LightingManager";
 import { WorldBuilder } from "./world/WorldBuilder";
 import { LetterCollection } from "./LetterCollection";
-import { regions } from "./data/words";
+import { phases, regionStarts } from "./data/words";
+import { assignLetters } from "./LetterSpawnManager";
+import { GameTimer } from "./GameTimer";
+import { GameProgressStorage } from "./GameProgressStorage";
+import { GameMenuController } from "./GameMenuController";
 import { Sounds } from "./Sounds";
+import { createNightSky } from "./world/NightSky";
+
+type GameState = "menu" | "playing" | "paused" | "transition" | "phaseComplete" | "gameOver";
 
 export class LetterExplorationGame {
   private readonly engine: Engine;
@@ -20,181 +27,213 @@ export class LetterExplorationGame {
   private readonly lightingManager: LightingManager;
   private readonly letters: LetterCollection;
   private readonly world: WorldBuilder;
+  private readonly ui: GameMenuController;
   private readonly sounds = new Sounds();
-  private regionIndex = 0;
+  private readonly timer = new GameTimer();
+  private readonly progress = new GameProgressStorage(phases.length);
+  private state: GameState = "menu";
+  private phaseIndex = 0;
   private lives = 3;
-  private nextWordTimer: number | null = null;
-  private resetTimer: number | null = null;
+  private transitionTimer: number | null = null;
 
   public constructor(canvas: HTMLCanvasElement) {
     this.engine = new Engine(canvas, true, {
-      preserveDrawingBuffer: false,
-      stencil: true,
-      adaptToDeviceRatio: true
+      preserveDrawingBuffer: false, stencil: true, adaptToDeviceRatio: true
     });
-
     this.scene = new Scene(this.engine);
-    this.scene.clearColor = new Color4(0.0069, 0.0092, 0.0161, 1);
+    this.scene.clearColor = new Color4(0.012, 0.025, 0.055, 1);
     this.scene.collisionsEnabled = true;
     this.scene.fogMode = Scene.FOGMODE_EXP2;
-    this.scene.fogColor.set(0.0069, 0.0092, 0.0161);
-    this.scene.fogDensity = 0.018;
+    this.scene.fogColor.set(0.025, 0.045, 0.065);
+    this.scene.fogDensity = 0.0085;
+    createNightSky(this.scene);
 
     this.world = new WorldBuilder(this.scene);
-    this.world.build();
-    void this.world.loadForest();
-
-    this.player = new PlayerController(this.scene);
-    void this.player.loadRobot();
+    const ground = this.world.build();
+    const forestReady = this.world.loadForest();
+    this.player = new PlayerController(this.scene, ground);
+    const robotReady = this.player.loadRobot();
     this.input = new PlayerInput();
     this.cameraController = new ThirdPersonCameraController(this.scene, canvas);
     this.lightingManager = new LightingManager(this.scene);
-
     this.scene.activeCamera = this.cameraController.camera;
 
     const wordDisplay = document.querySelector<HTMLElement>("#current-word");
     const feedback = document.querySelector<HTMLElement>("#feedback");
-    const livesDisplay = document.querySelector<HTMLElement>("#lives");
-    if (wordDisplay === null || feedback === null || livesDisplay === null) {
-      throw new Error("Interface da palavra não foi encontrada.");
-    }
+    if (wordDisplay === null || feedback === null) throw new Error("Interface da palavra não encontrada.");
     this.letters = new LetterCollection(this.scene, wordDisplay, feedback, (result) => {
+      if (this.state !== "playing") return;
       this.sounds.play(result);
-      if (result === "wrong") {
-        this.loseLife();
-      }
+      if (result === "wrong") this.loseLife("Letra incorreta!");
     });
-    this.letters.startWord(regions[0].word, regions[0].letters);
-    this.setupScreens();
+    this.sounds.applySettings(this.progress.get());
+    this.ui = new GameMenuController({
+      newGame: () => this.startPhase(0),
+      continueGame: () => this.startPhase(this.progress.get().nextPhase - 1),
+      selectPhase: (index) => this.startPhase(index),
+      resume: () => this.resume(),
+      restart: () => this.beginAttempt(),
+      mainMenu: () => this.mainMenu(),
+      nextPhase: () => this.startPhase(this.phaseIndex + 1),
+      pause: () => this.pause(),
+      audioChanged: (settings) => {
+        this.progress.setAudio(settings);
+        this.sounds.applySettings(settings);
+      },
+      openPhases: () => {
+        this.mainMenu();
+        this.ui.renderPhases(phases, this.progress.get());
+      }
+    }, this.progress.get());
+    void Promise.allSettled([forestReady, robotReady]).then(() => {
+      this.ui.assetsReady();
+      this.ui.setContinueAvailable(this.progress.get().nextPhase <= phases.length);
+    });
   }
 
   public start(): void {
     window.addEventListener("resize", this.handleResize);
     window.addEventListener("beforeunload", this.handleBeforeUnload, { once: true });
-
+    window.addEventListener("keydown", this.handleEscape);
     this.engine.runRenderLoop(() => {
-      const deltaSeconds = Math.min(this.engine.getDeltaTime() / 1000, 0.05);
-
-      this.player.updateMovement(this.input.movementDirection(this.cameraController.forwardDirection()), deltaSeconds);
-
-      if (this.input.consumeJumpRequest()) {
-        this.player.jump();
+      const elapsedSeconds = this.engine.getDeltaTime() / 1000;
+      const deltaSeconds = Math.min(elapsedSeconds, 0.05);
+      if (this.state === "playing") {
+        this.player.updateMovement(this.input.movementDirection(this.cameraController.forwardDirection()), deltaSeconds);
+        if (this.input.consumeJumpRequest()) this.player.jump();
+        const playerPosition = this.player.position();
+        this.cameraController.update(playerPosition, deltaSeconds);
+        this.lightingManager.follow(playerPosition);
+        if (this.letters.update(playerPosition)) this.finishPhase();
+        if (this.state === "playing" && this.timer.tick(elapsedSeconds)) {
+          this.sounds.play("wrong");
+          this.loseLife("Tempo esgotado!");
+        }
+        this.ui.setTime(this.timer.remaining());
       }
-
-      const playerPosition = this.player.position();
-      this.cameraController.update(playerPosition, deltaSeconds);
-      this.lightingManager.follow(playerPosition);
-      if (this.resetTimer === null && this.letters.update(playerPosition)) {
-        this.finishWord();
-      }
-
       this.scene.render();
     });
   }
 
-  private readonly handleResize = (): void => {
-    this.engine.resize();
-  };
-
-  private setupScreens(): void {
-    const startScreen = document.querySelector<HTMLElement>("#start-screen");
-    const instructionsScreen = document.querySelector<HTMLElement>("#instructions-screen");
-    const playButton = document.querySelector<HTMLButtonElement>("#play-button");
-    const readyButton = document.querySelector<HTMLButtonElement>("#ready-button");
-    const replayButton = document.querySelector<HTMLButtonElement>("#replay-button");
-    if (!startScreen || !instructionsScreen || !playButton || !readyButton || !replayButton) {
-      throw new Error("Telas do jogo não foram encontradas.");
-    }
-
-    playButton.addEventListener("click", () => {
-      startScreen.classList.add("hidden");
-      instructionsScreen.classList.remove("hidden");
-      this.sounds.startAmbient();
-    });
-    readyButton.addEventListener("click", () => {
-      instructionsScreen.classList.add("hidden");
-      this.input.register();
-      this.cameraController.enableControls();
-    });
-    replayButton.addEventListener("click", () => window.location.reload());
-  }
-
-  private loseLife(): void {
-    this.lives -= 1;
-    const livesDisplay = document.querySelector<HTMLElement>("#lives");
-    if (livesDisplay !== null) {
-      livesDisplay.textContent = `Vidas: ${this.lives}`;
-    }
-    if (this.lives > 0) {
-      return;
-    }
-
-    this.input.unregister();
-    const feedback = document.querySelector<HTMLElement>("#feedback");
-    if (feedback !== null) {
-      feedback.textContent = "Você perdeu todas as vidas!";
-    }
-    this.resetTimer = window.setTimeout(() => this.resetPhase(), 1300);
-  }
-
-  private resetPhase(): void {
-    if (this.nextWordTimer !== null) {
-      window.clearTimeout(this.nextWordTimer);
-      this.nextWordTimer = null;
-    }
-    this.world.resetGates();
-    this.regionIndex = 0;
+  private startPhase(index: number): void {
+    const phase = phases[index];
+    if (phase === undefined || phase.id > this.progress.get().highestUnlockedPhase) return;
+    this.phaseIndex = index;
     this.lives = 3;
-    this.player.reset();
+    this.beginAttempt();
+  }
+
+  private beginAttempt(): void {
+    if (this.transitionTimer !== null) {
+      window.clearTimeout(this.transitionTimer);
+      this.transitionTimer = null;
+    }
+    const phase = phases[this.phaseIndex];
+    if (phase === undefined) return;
+    this.input.unregister();
+    this.cameraController.disableControls();
+    this.world.resetGates();
+    this.player.reset(regionStarts[phase.regionIndex]);
     this.cameraController.reset();
     this.cameraController.update(this.player.position(), 0.016);
-    this.letters.startWord(regions[0].word, regions[0].letters);
-    const regionLabel = document.querySelector<HTMLElement>("#region-label");
-    const livesDisplay = document.querySelector<HTMLElement>("#lives");
-    if (regionLabel !== null) {
-      regionLabel.textContent = `REGIÃO 1 DE ${regions.length}`;
-    }
-    if (livesDisplay !== null) {
-      livesDisplay.textContent = `Vidas: ${this.lives}`;
-    }
-    this.resetTimer = null;
+    this.lightingManager.follow(this.player.position());
+    const seed = Math.floor(Math.random() * 4294967296);
+    this.letters.startWord(phase.word, assignLetters(phase, seed));
+    this.timer.start(phase.timeLimitSeconds);
+    this.ui.setPhase(phase, phases.length, this.lives);
+    this.state = "playing";
+    this.ui.show("none");
     this.input.register();
+    this.cameraController.enableControls();
+    this.sounds.startAmbient();
   }
 
-  private finishWord(): void {
-    const nextRegion = regions[this.regionIndex + 1];
-    if (nextRegion === undefined) {
-      this.input.unregister();
-      this.cameraController.disableControls();
+  private finishPhase(): void {
+    if (this.state !== "playing") return;
+    const phase = phases[this.phaseIndex];
+    if (phase === undefined) return;
+    this.state = "phaseComplete";
+    this.timer.stop();
+    this.input.unregister();
+    this.cameraController.disableControls();
+    this.progress.complete(phase.id);
+    const next = phases[this.phaseIndex + 1];
+    if (next === undefined) {
       this.sounds.stopAmbient();
       this.sounds.play("complete");
-      document.querySelector<HTMLElement>("#end-screen")?.classList.remove("hidden");
-      return;
     }
-
-    this.world.openGate(this.regionIndex);
-    this.regionIndex += 1;
-    this.nextWordTimer = window.setTimeout(() => {
-      this.letters.startWord(nextRegion.word, nextRegion.letters);
-      const regionLabel = document.querySelector<HTMLElement>("#region-label");
-      if (regionLabel !== null) {
-        regionLabel.textContent = `REGIÃO ${this.regionIndex + 1} DE ${regions.length}`;
-      }
-      this.nextWordTimer = null;
-    }, 1300);
+    this.ui.phaseCompleted(phase, next);
   }
 
+  private loseLife(message: string): void {
+    if (this.state !== "playing") return;
+    this.state = "transition";
+    this.timer.stop();
+    this.input.unregister();
+    this.cameraController.disableControls();
+    this.lives -= 1;
+    this.ui.setLives(this.lives);
+    this.ui.setFeedback(message);
+    this.transitionTimer = window.setTimeout(() => {
+      this.transitionTimer = null;
+      if (this.lives > 0) {
+        this.beginAttempt();
+      } else {
+        this.phaseIndex = 0;
+        this.lives = 3;
+        this.state = "gameOver";
+        this.sounds.stopAmbient();
+        this.ui.show("gameOver");
+      }
+    }, 1100);
+  }
+
+  private pause(): void {
+    if (this.state !== "playing") return;
+    this.state = "paused";
+    this.timer.pause();
+    this.input.unregister();
+    this.cameraController.disableControls();
+    this.ui.show("pause");
+  }
+
+  private resume(): void {
+    if (this.state !== "paused") return;
+    this.state = "playing";
+    this.input.register();
+    this.cameraController.enableControls();
+    this.timer.resume();
+    this.ui.show("none");
+  }
+
+  private mainMenu(): void {
+    if (this.transitionTimer !== null) window.clearTimeout(this.transitionTimer);
+    this.transitionTimer = null;
+    this.state = "menu";
+    this.timer.stop();
+    this.input.unregister();
+    this.cameraController.disableControls();
+    this.sounds.stopAmbient();
+    this.letters.startWord("", []);
+    this.ui.setContinueAvailable(this.progress.get().nextPhase <= phases.length);
+    this.ui.show("menu");
+  }
+
+  private readonly handleEscape = (event: KeyboardEvent): void => {
+    if (event.code !== "Escape") return;
+    if (this.state === "playing") this.pause();
+    else if (this.state === "paused") this.resume();
+  };
+
+  private readonly handleResize = (): void => { this.engine.resize(); };
+
   private readonly handleBeforeUnload = (): void => {
-    if (this.nextWordTimer !== null) {
-      window.clearTimeout(this.nextWordTimer);
-    }
-    if (this.resetTimer !== null) {
-      window.clearTimeout(this.resetTimer);
-    }
+    if (this.transitionTimer !== null) window.clearTimeout(this.transitionTimer);
     this.input.unregister();
     this.sounds.stopAmbient();
     this.cameraController.dispose();
     window.removeEventListener("resize", this.handleResize);
+    window.removeEventListener("keydown", this.handleEscape);
     this.scene.dispose();
     this.engine.dispose();
   };

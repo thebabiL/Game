@@ -41,6 +41,8 @@ body {
   z-index: 2;
 }
 
+.hud.hidden { display: none; }
+
 .hud-title {
   font-size: 14px;
   letter-spacing: 0.13em;
@@ -68,16 +70,17 @@ body {
 
 .current-word {
   display: flex;
-  gap: 7px;
-  font-size: 27px;
+  gap: 4px;
+  font-size: 22px;
   font-weight: bold;
 }
 
 .current-word span {
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 45px;
+  flex: 1;
+  min-width: 0;
+  height: 40px;
   border: 1px solid rgba(215, 227, 194, 0.22);
   border-radius: 8px;
   background: rgba(235, 241, 215, 0.08);
@@ -94,6 +97,20 @@ body {
   color: #f3d8a0;
   font-size: 14px;
   font-weight: bold;
+}
+
+.hud-status { display: flex; justify-content: space-between; align-items: center; }
+.timer { color: #dceccf; font-size: 15px; font-weight: bold; }
+.timer.urgent { color: #ff987f; }
+.hud-pause {
+  align-self: flex-start;
+  pointer-events: auto;
+  padding: 6px 10px;
+  border: 1px solid #729469;
+  border-radius: 5px;
+  background: rgba(126, 170, 111, 0.18);
+  color: #e9f3dc;
+  cursor: pointer;
 }
 
 .feedback {
@@ -146,6 +163,28 @@ body {
   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35);
 }
 
+.wide-card { width: min(690px, 100%); max-height: min(760px, 85vh); overflow-y: auto; }
+.menu-actions { display: flex; flex-direction: column; gap: 4px; align-items: center; }
+.menu-actions button { width: min(280px, 100%); }
+.small-note { font-size: 12px; color: #b7c7af; }
+.phase-list { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: left; }
+.phase-list button {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  margin: 0;
+  padding: 10px;
+  text-align: left;
+}
+.phase-list small { font-weight: normal; }
+.phase-list .completed { background: #a9d497; }
+.phase-list .locked { background: #48594c; color: #c1c9bd; cursor: not-allowed; }
+.volume-control { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin: 16px 0 8px; text-align: left; }
+.volume-control input { width: 65%; accent-color: #a7d68c; }
+.check-control { display: block; text-align: left; font-size: 14px; }
+.check-control input { accent-color: #a7d68c; }
+
 .screen-card h1,
 .screen-card h2 {
   margin-top: 0;
@@ -170,6 +209,18 @@ body {
 .screen-card button:hover,
 .screen-card button:focus-visible {
   background: #b5dd9b;
+}
+
+.screen-card button:disabled {
+  background: #6a7964;
+  cursor: not-allowed;
+}
+
+@media (max-width: 650px) {
+  .hud { top: 8px; left: 8px; width: min(290px, calc(100vw - 16px)); padding: 11px; gap: 6px; }
+  .screen { padding: 12px; }
+  .screen-card { padding: 18px; }
+  .phase-list { grid-template-columns: repeat(2, 1fr); }
 }
 
 .runtime-error {

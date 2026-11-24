@@ -1,12 +1,15 @@
 import { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera";
 import { Ray } from "@babylonjs/core/Culling/ray";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { Scene } from "@babylonjs/core/scene";
 import { GameConfig } from "../config/GameConfig";
 
 export class ThirdPersonCameraController {
   public readonly camera: ArcRotateCamera;
   private active = false;
+  private hiddenVisuals = new Set<TransformNode>();
+  private followHeight = GameConfig.player.startPosition.y;
 
   public constructor(private readonly scene: Scene, private readonly canvas: HTMLCanvasElement) {
     this.camera = new ArcRotateCamera(
@@ -20,7 +23,7 @@ export class ThirdPersonCameraController {
     this.camera.minZ = 0.1;
     this.camera.lowerBetaLimit = GameConfig.camera.minBeta;
     this.camera.upperBetaLimit = GameConfig.camera.maxBeta;
-    this.camera.lowerRadiusLimit = 0.65;
+    this.camera.lowerRadiusLimit = 1.5;
     this.camera.upperRadiusLimit = GameConfig.camera.radius;
     this.camera.inertia = 0;
     this.camera.panningSensibility = 0;
@@ -47,10 +50,16 @@ export class ThirdPersonCameraController {
   }
 
   public update(playerPosition: Vector3, deltaSeconds: number): void {
-    const targetHeight = Math.min(GameConfig.camera.targetOffset.y, 0.45 + this.camera.radius * 0.08);
+    const followBlend = 1 - Math.exp(-5 * deltaSeconds);
+    this.followHeight += (playerPosition.y - this.followHeight) * followBlend;
+    // Ao olhar para cima, o alvo sobe e a câmera permanece acima do chão.
+    const targetHeight = Math.max(
+      GameConfig.camera.targetOffset.y,
+      1.5 - GameConfig.camera.radius * Math.cos(this.camera.beta)
+    );
     this.camera.target.set(
       playerPosition.x + GameConfig.camera.targetOffset.x,
-      GameConfig.player.startPosition.y + targetHeight,
+      this.followHeight + targetHeight,
       playerPosition.z + GameConfig.camera.targetOffset.z
     );
 
@@ -61,9 +70,24 @@ export class ThirdPersonCameraController {
       Math.sin(alpha) * Math.sin(beta)
     );
     const ray = new Ray(this.camera.target, direction, GameConfig.camera.radius);
-    const hit = this.scene.pickWithRay(ray, (mesh) => mesh.metadata?.["cameraBlocker"] === true);
-    const safeRadius = hit?.hit === true
-      ? Math.max(0.65, hit.distance - 0.22)
+    const hits = this.scene.multiPickWithRay(ray, (mesh) => mesh.metadata?.["cameraBlocker"] === true) ?? [];
+    const nextHidden = new Set<TransformNode>();
+    let nearest: number = GameConfig.camera.radius;
+    for (const hit of hits) {
+      if (!hit.hit) continue;
+      nearest = Math.min(nearest, hit.distance);
+      const visual = hit.pickedMesh?.metadata?.["visual"];
+      if (visual instanceof TransformNode) nextHidden.add(visual);
+    }
+    for (const visual of this.hiddenVisuals) {
+      if (!nextHidden.has(visual)) visual.setEnabled(true);
+    }
+    for (const visual of nextHidden) {
+      if (!this.hiddenVisuals.has(visual)) visual.setEnabled(false);
+    }
+    this.hiddenVisuals = nextHidden;
+    const safeRadius = hits.length > 0
+      ? Math.max(1.5, nearest - 0.22)
       : GameConfig.camera.radius;
     const speed = safeRadius < this.camera.radius ? 25 : 5;
     const blend = 1 - Math.exp(-speed * deltaSeconds);
@@ -73,6 +97,9 @@ export class ThirdPersonCameraController {
   }
 
   public reset(): void {
+    for (const visual of this.hiddenVisuals) visual.setEnabled(true);
+    this.hiddenVisuals.clear();
+    this.followHeight = GameConfig.player.startPosition.y;
     this.camera.alpha = Math.PI / 2;
     this.camera.beta = GameConfig.camera.beta;
     this.camera.radius = GameConfig.camera.radius;
@@ -82,6 +109,7 @@ export class ThirdPersonCameraController {
   }
 
   public dispose(): void {
+    for (const visual of this.hiddenVisuals) visual.setEnabled(true);
     this.disableControls();
     this.canvas.removeEventListener("mousemove", this.handleMouseMove);
     this.canvas.removeEventListener("click", this.requestPointerLock);

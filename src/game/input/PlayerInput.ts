@@ -24,6 +24,7 @@ export class PlayerInput {
   }
 
   public movementDirection(cameraForward: Vector3): Vector3 {
+    // Na câmera Babylon, olhando para -Z, a direita da tela aponta para -X.
     const right = new Vector3(cameraForward.z, 0, -cameraForward.x);
     const direction = Vector3.Zero();
 

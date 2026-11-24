@@ -4,15 +4,17 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
+import { Ray } from "@babylonjs/core/Culling/ray";
 import type { Scene } from "@babylonjs/core/scene";
 import type { LetterPosition } from "./data/words";
+import { terrainHeight } from "./world/TerrainHeight";
+import { WordProgress } from "./WordProgress";
 
 const COLLECTION_DISTANCE = 1.5;
 
 export class LetterCollection {
   private readonly letters: { letter: string; mesh: Mesh }[] = [];
-  private word = "";
-  private nextIndex = 0;
+  private readonly progress = new WordProgress();
   private lastWrongLetter: Mesh | null = null;
 
   public constructor(
@@ -27,8 +29,7 @@ export class LetterCollection {
       pickup.mesh.dispose(false, true);
     }
     this.letters.length = 0;
-    this.word = word;
-    this.nextIndex = 0;
+    this.progress.start(word);
     this.lastWrongLetter = null;
     this.feedback.textContent = "Encontre as letras na ordem correta.";
     this.feedback.className = "feedback";
@@ -41,7 +42,7 @@ export class LetterCollection {
   }
 
   public update(playerPosition: Vector3): boolean {
-    if (this.nextIndex >= this.word.length) {
+    if (this.progress.isComplete()) {
       return false;
     }
 
@@ -57,23 +58,31 @@ export class LetterCollection {
         continue;
       }
 
-      if (pickup.letter !== this.word[this.nextIndex]) {
+      // A proximidade não coleta uma letra através de troncos, rochas ou portões.
+      const direction = pickup.mesh.position.subtract(playerPosition).normalize();
+      const obstacle = this.scene.pickWithRay(new Ray(playerPosition, direction, distance),
+        (mesh) => mesh.metadata?.["collidable"] === true);
+      if (obstacle?.hit === true && obstacle.distance < distance - 0.12) {
+        continue;
+      }
+
+      const result = this.progress.collect(pickup.letter);
+      if (result === "wrong") {
         if (this.lastWrongLetter !== pickup.mesh) {
-          this.feedback.textContent = `Agora procure a letra ${this.word[this.nextIndex]}.`;
+          this.feedback.textContent = `Agora procure a letra ${this.progress.expected()}.`;
           this.feedback.className = "feedback wrong";
           this.lastWrongLetter = pickup.mesh;
           this.onFeedback("wrong");
         }
-        continue;
+        return false;
       }
 
       pickup.mesh.dispose(false, true);
       this.letters.splice(this.letters.indexOf(pickup), 1);
-      this.nextIndex += 1;
       this.lastWrongLetter = null;
       this.updateWordDisplay();
 
-      if (this.nextIndex === this.word.length) {
+      if (result === "complete") {
         this.feedback.textContent = "Palavra completa!";
         this.feedback.className = "feedback correct";
         this.onFeedback("word");
@@ -91,7 +100,7 @@ export class LetterCollection {
 
   private createLetter(position: LetterPosition): Mesh {
     const plane = MeshBuilder.CreatePlane(`letter-${position.letter}`, { size: 1.45 }, this.scene);
-    plane.position.set(position.x, position.y, position.z);
+    plane.position.set(position.x, position.y + terrainHeight(position.x, position.z), position.z);
     plane.billboardMode = Mesh.BILLBOARDMODE_Y;
 
     const texture = new DynamicTexture(`letter-texture-${position.letter}`, 256, this.scene, true);
@@ -110,10 +119,10 @@ export class LetterCollection {
 
   private updateWordDisplay(): void {
     this.wordDisplay.replaceChildren();
-    for (const [index, letter] of [...this.word].entries()) {
+    for (const [index, letter] of [...this.progress.letters()].entries()) {
       const span = document.createElement("span");
       span.textContent = letter;
-      span.className = index < this.nextIndex ? "found" : "";
+      span.className = index < this.progress.foundCount() ? "found" : "";
       this.wordDisplay.append(span);
     }
   }

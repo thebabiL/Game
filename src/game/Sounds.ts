@@ -1,3 +1,5 @@
+import type { AudioSettings } from "./GameProgressStorage";
+
 type SoundName = "correct" | "wrong" | "word" | "complete";
 
 export class Sounds {
@@ -11,9 +13,13 @@ export class Sounds {
 
   public constructor() {
     this.ambient.loop = true;
-    this.ambient.volume = 0.2;
+    this.applySettings({ musicVolume: 0.2, effectsVolume: 0.55, musicMuted: false, effectsMuted: false });
+  }
+
+  public applySettings(settings: AudioSettings): void {
+    this.ambient.volume = settings.musicMuted ? 0 : settings.musicVolume;
     for (const effect of Object.values(this.effects)) {
-      effect.volume = 0.55;
+      effect.volume = settings.effectsMuted ? 0 : settings.effectsVolume;
     }
   }
 

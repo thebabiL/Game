@@ -8,7 +8,9 @@ import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { AnimationGroup } from "@babylonjs/core/Animations/animationGroup";
 import type { Scene } from "@babylonjs/core/scene";
+import type { GroundMesh } from "@babylonjs/core/Meshes/groundMesh";
 import { GameConfig } from "../config/GameConfig";
+import type { SpawnPoint } from "../data/words";
 import { loadModel } from "../loadModel";
 
 export class PlayerController {
@@ -20,7 +22,7 @@ export class PlayerController {
   private facing = Math.PI;
   private verticalVelocity = 0;
 
-  public constructor(private readonly scene: Scene) {
+  public constructor(private readonly scene: Scene, private readonly ground: GroundMesh) {
     this.collider = this.createCollider();
     this.placeholder = this.createPlaceholderModel();
   }
@@ -61,11 +63,11 @@ export class PlayerController {
     return this.collider.position.clone();
   }
 
-  public reset(): void {
+  public reset(start: SpawnPoint = GameConfig.player.startPosition): void {
     this.collider.position.set(
-      GameConfig.player.startPosition.x,
-      GameConfig.player.startPosition.y,
-      GameConfig.player.startPosition.z
+      start.x,
+      this.ground.getHeightAtCoordinates(start.x, start.z) + start.y,
+      start.z
     );
     this.verticalVelocity = 0;
     this.facing = Math.PI;
@@ -95,10 +97,32 @@ export class PlayerController {
       this.visual.rotation.y = this.facing;
     }
     const horizontalDisplacement = inputDirection.scale(GameConfig.player.speed * deltaSeconds);
+    const groundedBeforeMove = this.isGrounded();
+    const groundHere = this.ground.getHeightAtCoordinates(this.collider.position.x, this.collider.position.z);
+    const onTerrain = Math.abs(this.collider.position.y - GameConfig.player.height / 2 - groundHere) < 0.18;
+    if (groundedBeforeMove && onTerrain && this.verticalVelocity <= 0) {
+      const nextGround = this.ground.getHeightAtCoordinates(
+        this.collider.position.x + horizontalDisplacement.x,
+        this.collider.position.z + horizontalDisplacement.z
+      );
+      const rise = nextGround - groundHere;
+      if (rise > 0 && rise < 0.22) {
+        this.collider.moveWithCollisions(new Vector3(0, rise + 0.01, 0));
+      }
+    }
     this.collider.moveWithCollisions(horizontalDisplacement);
 
-    const groundedBeforeVerticalMove = this.isGrounded();
-    if (groundedBeforeVerticalMove && this.verticalVelocity < 0) {
+    if (groundedBeforeMove && this.verticalVelocity <= 0) {
+      const surface = this.surfaceHeight();
+      const correction = surface + GameConfig.player.height / 2 + 0.01 - this.collider.position.y;
+      if (correction >= -0.36 && correction <= 0.22) {
+        this.collider.position.y += correction;
+        this.verticalVelocity = 0;
+        return;
+      }
+    }
+
+    if (this.isGrounded() && this.verticalVelocity < 0) {
       this.verticalVelocity = 0;
     }
 
@@ -129,7 +153,8 @@ export class PlayerController {
 
     collider.position.set(
       GameConfig.player.startPosition.x,
-      GameConfig.player.startPosition.y,
+      this.ground.getHeightAtCoordinates(GameConfig.player.startPosition.x, GameConfig.player.startPosition.z)
+        + GameConfig.player.startPosition.y,
       GameConfig.player.startPosition.z
     );
     collider.isVisible = false;
@@ -173,14 +198,23 @@ export class PlayerController {
   }
 
   private isGrounded(): boolean {
+    const feet = this.collider.position.y - GameConfig.player.height / 2;
+    const gap = feet - this.surfaceHeight();
+    return gap >= -0.1 && gap <= 0.16;
+  }
+
+  private surfaceHeight(): number {
     const rayOrigin = this.collider.position.add(new Vector3(0, 0.05, 0));
-    const rayLength = GameConfig.player.height / 2 + 0.18;
+    const rayLength = GameConfig.player.height / 2 + 0.28;
     const ray = new Ray(rayOrigin, Vector3.Down(), rayLength);
 
     const hit = this.scene.pickWithRay(ray, (mesh: AbstractMesh) => {
-      return mesh !== this.collider && mesh.metadata?.["collidable"] === true;
+      return mesh !== this.collider && mesh !== this.ground && mesh.metadata?.["collidable"] === true;
     });
 
-    return hit?.hit === true;
+    const groundHeight = this.ground.getHeightAtCoordinates(this.collider.position.x, this.collider.position.z);
+    return hit?.hit === true && hit.pickedPoint !== null
+      ? Math.max(groundHeight, hit.pickedPoint.y)
+      : groundHeight;
   }
 }

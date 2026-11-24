@@ -21,22 +21,15 @@ function Send-TextResponse {
 }
 
 $listener = $null
-foreach ($candidatePort in 8080..8089) {
-    try {
-        $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, $candidatePort)
-        $listener.Start()
-        $port = $candidatePort
-        break
-    } catch [Net.Sockets.SocketException] {
-        $listener = $null
-    }
-}
-
-if ($null -eq $listener) {
-    Write-Host 'As portas locais 8080 a 8089 estao ocupadas. Feche outro servidor e tente novamente.'
+try {
+    # A porta fixa mantém a mesma origem do localStorage em cada execução.
+    $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 8080)
+    $listener.Start()
+} catch [Net.Sockets.SocketException] {
+    Write-Host 'A porta local 8080 esta ocupada. Feche o outro servidor e tente novamente.'
     exit 1
 }
-
+$port = 8080
 $url = "http://127.0.0.1:$port/"
 Write-Host "Letras na Floresta esta executando em $url"
 Write-Host 'Feche esta janela para encerrar o servidor.'
