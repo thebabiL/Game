@@ -63,6 +63,22 @@ export const phases: readonly PhaseConfig[] = phaseWords.map(([word, distractors
   distractors
 }));
 
+export function buildCustomPhases(words: readonly string[]): readonly PhaseConfig[] {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  return words.map((word, index) => {
+    const available = [...alphabet].filter((letter) => !word.includes(letter));
+    const distractors = Array.from({ length: 3 }, (_, offset) => available[(index * 5 + offset) % available.length]!);
+    return {
+      id: index + 1,
+      word,
+      regionIndex: index % regionPoints.length,
+      timeLimitSeconds: 60 + Math.max(0, word.length - 3) * 15,
+      spawnPoints: regionPoints[index % regionPoints.length] ?? [],
+      distractors
+    };
+  });
+}
+
 export const regionStarts: readonly SpawnPoint[] = [
   { x: 0, y: 1.05, z: 42 }, { x: 0, y: 1.05, z: 5 },
   { x: 0, y: 1.05, z: -29 }, { x: 0, y: 1.05, z: -60 },

@@ -8,7 +8,8 @@ import { ThirdPersonCameraController } from "./camera/ThirdPersonCameraControlle
 import { LightingManager } from "./world/LightingManager";
 import { WorldBuilder } from "./world/WorldBuilder";
 import { LetterCollection } from "./LetterCollection";
-import { phases, regionStarts } from "./data/words";
+import { buildCustomPhases, phases, regionStarts } from "./data/words";
+import type { PhaseConfig } from "./data/words";
 import { assignLetters } from "./LetterSpawnManager";
 import { GameTimer } from "./GameTimer";
 import { GameProgressStorage } from "./GameProgressStorage";
@@ -31,12 +32,14 @@ export class LetterExplorationGame {
   private readonly sounds = new Sounds();
   private readonly timer = new GameTimer();
   private readonly progress = new GameProgressStorage(phases.length);
+  private activePhases: readonly PhaseConfig[];
   private state: GameState = "menu";
   private phaseIndex = 0;
   private lives = 3;
   private transitionTimer: number | null = null;
 
   public constructor(canvas: HTMLCanvasElement) {
+    this.activePhases = this.resolvePhases();
     this.engine = new Engine(canvas, true, {
       preserveDrawingBuffer: false, stencil: true, adaptToDeviceRatio: true
     });
@@ -64,7 +67,12 @@ export class LetterExplorationGame {
     this.letters = new LetterCollection(this.scene, wordDisplay, feedback, (result) => {
       if (this.state !== "playing") return;
       this.sounds.play(result);
-      if (result === "wrong") this.loseLife("Letra incorreta!");
+      if (result === "wrong") {
+        this.player.reactHit();
+        this.loseLife("Letra incorreta!");
+      } else {
+        this.player.reactCollect();
+      }
     });
     this.sounds.applySettings(this.progress.get());
     this.ui = new GameMenuController({
@@ -82,12 +90,21 @@ export class LetterExplorationGame {
       },
       openPhases: () => {
         this.mainMenu();
-        this.ui.renderPhases(phases, this.progress.get());
+        this.ui.renderPhases(this.activePhases, this.progress.get());
+      },
+      saveWords: (words) => {
+        this.progress.setCustomWords(words);
+        this.refreshWordList();
+      },
+      useDefaultWords: () => {
+        this.progress.useDefaultWords();
+        this.refreshWordList();
       }
     }, this.progress.get());
+    this.ui.setWordList(this.progress.get().wordMode, this.progress.get().customWords, this.activePhases.length);
     void Promise.allSettled([forestReady, robotReady]).then(() => {
       this.ui.assetsReady();
-      this.ui.setContinueAvailable(this.progress.get().nextPhase <= phases.length);
+      this.ui.setContinueAvailable(this.progress.get().nextPhase <= this.activePhases.length);
     });
   }
 
@@ -107,16 +124,20 @@ export class LetterExplorationGame {
         if (this.letters.update(playerPosition)) this.finishPhase();
         if (this.state === "playing" && this.timer.tick(elapsedSeconds)) {
           this.sounds.play("wrong");
+          this.player.reactHit();
           this.loseLife("Tempo esgotado!");
         }
         this.ui.setTime(this.timer.remaining());
+      }
+      if (this.state !== "menu" && this.state !== "paused" && this.state !== "gameOver") {
+        this.player.updateVisual(deltaSeconds);
       }
       this.scene.render();
     });
   }
 
   private startPhase(index: number): void {
-    const phase = phases[index];
+    const phase = this.activePhases[index];
     if (phase === undefined || phase.id > this.progress.get().highestUnlockedPhase) return;
     this.phaseIndex = index;
     this.lives = 3;
@@ -128,7 +149,7 @@ export class LetterExplorationGame {
       window.clearTimeout(this.transitionTimer);
       this.transitionTimer = null;
     }
-    const phase = phases[this.phaseIndex];
+    const phase = this.activePhases[this.phaseIndex];
     if (phase === undefined) return;
     this.input.unregister();
     this.cameraController.disableControls();
@@ -140,7 +161,7 @@ export class LetterExplorationGame {
     const seed = Math.floor(Math.random() * 4294967296);
     this.letters.startWord(phase.word, assignLetters(phase, seed));
     this.timer.start(phase.timeLimitSeconds);
-    this.ui.setPhase(phase, phases.length, this.lives);
+    this.ui.setPhase(phase, this.activePhases.length, this.lives);
     this.state = "playing";
     this.ui.show("none");
     this.input.register();
@@ -150,14 +171,15 @@ export class LetterExplorationGame {
 
   private finishPhase(): void {
     if (this.state !== "playing") return;
-    const phase = phases[this.phaseIndex];
+    const phase = this.activePhases[this.phaseIndex];
     if (phase === undefined) return;
     this.state = "phaseComplete";
     this.timer.stop();
     this.input.unregister();
     this.cameraController.disableControls();
+    this.player.stopMovementVisual();
     this.progress.complete(phase.id);
-    const next = phases[this.phaseIndex + 1];
+    const next = this.activePhases[this.phaseIndex + 1];
     if (next === undefined) {
       this.sounds.stopAmbient();
       this.sounds.play("complete");
@@ -194,6 +216,7 @@ export class LetterExplorationGame {
     this.timer.pause();
     this.input.unregister();
     this.cameraController.disableControls();
+    this.player.stopMovementVisual();
     this.ui.show("pause");
   }
 
@@ -213,10 +236,23 @@ export class LetterExplorationGame {
     this.timer.stop();
     this.input.unregister();
     this.cameraController.disableControls();
+    this.player.stopMovementVisual();
     this.sounds.stopAmbient();
     this.letters.startWord("", []);
-    this.ui.setContinueAvailable(this.progress.get().nextPhase <= phases.length);
+    this.ui.setContinueAvailable(this.progress.get().nextPhase <= this.activePhases.length);
     this.ui.show("menu");
+  }
+
+  private resolvePhases(): readonly PhaseConfig[] {
+    const saved = this.progress.get();
+    return saved.wordMode === "custom" ? buildCustomPhases(saved.customWords) : phases;
+  }
+
+  private refreshWordList(): void {
+    this.activePhases = this.resolvePhases();
+    const saved = this.progress.get();
+    this.ui.setWordList(saved.wordMode, saved.customWords, this.activePhases.length);
+    this.ui.setContinueAvailable(saved.nextPhase <= this.activePhases.length);
   }
 
   private readonly handleEscape = (event: KeyboardEvent): void => {

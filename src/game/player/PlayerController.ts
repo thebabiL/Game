@@ -6,24 +6,28 @@ import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { Ray } from "@babylonjs/core/Culling/ray";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
-import type { AnimationGroup } from "@babylonjs/core/Animations/animationGroup";
 import type { Scene } from "@babylonjs/core/scene";
 import type { GroundMesh } from "@babylonjs/core/Meshes/groundMesh";
 import { GameConfig } from "../config/GameConfig";
 import type { SpawnPoint } from "../data/words";
 import { loadModel } from "../loadModel";
+import { PlayerAnimationController } from "./PlayerAnimationController";
 
 export class PlayerController {
   private readonly collider: Mesh;
+  private readonly motion: TransformNode;
+  private readonly animations: PlayerAnimationController;
   private readonly placeholder: TransformNode;
   private visual: TransformNode | null = null;
-  private walkAnimation: AnimationGroup | null = null;
-  private wasWalking = false;
+  private movingSpeed = 0;
   private facing = Math.PI;
   private verticalVelocity = 0;
 
   public constructor(private readonly scene: Scene, private readonly ground: GroundMesh) {
     this.collider = this.createCollider();
+    this.motion = new TransformNode("robot-motion", this.scene);
+    this.motion.parent = this.collider;
+    this.animations = new PlayerAnimationController(this.motion, GameConfig.player.speed);
     this.placeholder = this.createPlaceholderModel();
   }
 
@@ -40,7 +44,7 @@ export class PlayerController {
       }
 
       const visual = new TransformNode("robot-visual", this.scene);
-      visual.parent = this.collider;
+      visual.parent = this.motion;
       visual.position.set(
         GameConfig.player.modelOffset.x,
         GameConfig.player.modelOffset.y,
@@ -52,7 +56,9 @@ export class PlayerController {
         root.parent = visual;
       }
       this.visual = visual;
-      this.walkAnimation = robot.animationGroups.find((group) => group.name.includes("BOBO 1 ANDAR")) ?? null;
+      this.animations.setWalkAnimation(
+        robot.animationGroups.find((group) => group.name.includes("BOBO 1 ANDAR")) ?? null
+      );
       this.placeholder.setEnabled(false);
     } catch {
       console.warn(`Modelo externo não pôde ser exibido: ${GameConfig.player.modelPath}`);
@@ -71,32 +77,26 @@ export class PlayerController {
     );
     this.verticalVelocity = 0;
     this.facing = Math.PI;
-    this.wasWalking = false;
-    this.walkAnimation?.stop();
-    this.walkAnimation?.reset();
+    this.movingSpeed = 0;
+    this.animations.reset();
     if (this.visual !== null) {
       this.visual.rotation.y = this.facing;
     }
+    this.placeholder.rotation.y = this.facing;
   }
 
   public updateMovement(inputDirection: Vector3, deltaSeconds: number): void {
     const walking = inputDirection.lengthSquared() > 0;
-    if (walking !== this.wasWalking && this.walkAnimation !== null) {
-      if (walking) {
-        this.walkAnimation.start(true);
-      } else {
-        this.walkAnimation.stop();
-        this.walkAnimation.reset();
-      }
-    }
-    this.wasWalking = walking;
     if (walking) {
       this.facing = Math.atan2(inputDirection.x, inputDirection.z);
     }
     if (this.visual !== null) {
       this.visual.rotation.y = this.facing;
     }
+    this.placeholder.rotation.y = this.facing;
     const horizontalDisplacement = inputDirection.scale(GameConfig.player.speed * deltaSeconds);
+    const previousX = this.collider.position.x;
+    const previousZ = this.collider.position.z;
     const groundedBeforeMove = this.isGrounded();
     const groundHere = this.ground.getHeightAtCoordinates(this.collider.position.x, this.collider.position.z);
     const onTerrain = Math.abs(this.collider.position.y - GameConfig.player.height / 2 - groundHere) < 0.18;
@@ -111,6 +111,8 @@ export class PlayerController {
       }
     }
     this.collider.moveWithCollisions(horizontalDisplacement);
+    this.movingSpeed = Math.hypot(this.collider.position.x - previousX,
+      this.collider.position.z - previousZ) / Math.max(deltaSeconds, 0.001);
 
     if (groundedBeforeMove && this.verticalVelocity <= 0) {
       const surface = this.surfaceHeight();
@@ -138,6 +140,20 @@ export class PlayerController {
     if (this.isGrounded()) {
       this.verticalVelocity = GameConfig.player.jumpVelocity;
     }
+  }
+
+  public updateVisual(deltaSeconds: number): void {
+    this.animations.update(deltaSeconds, this.movingSpeed, this.verticalVelocity, this.isGrounded());
+  }
+
+  public reactCollect(): void { this.animations.react("collect"); }
+  public reactHit(): void {
+    this.movingSpeed = 0;
+    this.animations.react("hit");
+  }
+  public stopMovementVisual(): void {
+    this.movingSpeed = 0;
+    this.animations.halt();
   }
 
   private createCollider(): Mesh {
@@ -171,7 +187,7 @@ export class PlayerController {
 
   private createPlaceholderModel(): TransformNode {
     const placeholder = new TransformNode("player-placeholder", this.scene);
-    placeholder.parent = this.collider;
+    placeholder.parent = this.motion;
     const bodyMaterial = new StandardMaterial("player-material", this.scene);
     bodyMaterial.diffuseColor = new Color3(0.80, 0.82, 0.86);
     bodyMaterial.ambientColor = bodyMaterial.diffuseColor.scale(0.12);

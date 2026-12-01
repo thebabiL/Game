@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { phases, regionStarts } from '../src/game/data/words.ts';
+import { buildCustomPhases, phases, regionStarts } from '../src/game/data/words.ts';
 import { forestAssets, walkableSurfaces } from '../src/game/world/ForestLayout.ts';
 import { assignLetters } from '../src/game/LetterSpawnManager.ts';
 import { GameTimer } from '../src/game/GameTimer.ts';
-import { GameProgressStorage } from '../src/game/GameProgressStorage.ts';
+import { GameProgressStorage, parseCustomWords } from '../src/game/GameProgressStorage.ts';
 import { WordProgress } from '../src/game/WordProgress.ts';
+import { PlayerAnimationController } from '../src/game/player/PlayerAnimationController.ts';
 import { terrainHeight } from '../src/game/world/TerrainHeight.ts';
 
 test('relevo varia nas cinco regiões e mantém encostas transitáveis', () => {
@@ -37,6 +38,26 @@ test('as quinze fases têm ordem, IDs e palavras únicos', () => {
   assert.equal(new Set(phases.map((phase) => phase.word)).size, 15);
   for (let index = 1; index < phases.length; index += 1) {
     assert.ok(phases[index].word.length >= phases[index - 1].word.length);
+  }
+});
+
+test('lista personalizada valida palavras e gera fases com letras alcançáveis', () => {
+  assert.deepEqual(parseCustomWords('  maçã  \nbanana\n\nSOL').words, ['MAÇÃ', 'BANANA', 'SOL']);
+  for (const value of ['', 'SOL\nsol', 'CASA 2', 'A', 'ABCDEFGHIJKLM']) {
+    assert.ok(parseCustomWords(value).error, `Entrada inválida aceita: ${value}`);
+  }
+  const words = ['CASA', 'BANANA', 'BORBOLETA', 'GIRASSOL', 'ABCDEFGHIJKL'];
+  const custom = buildCustomPhases(words);
+  assert.equal(custom.length, words.length);
+  assert.deepEqual(custom.map((phase) => phase.word), words);
+  for (const phase of custom) {
+    assert.equal(phase.distractors.length, 3);
+    assert.ok(phase.distractors.every((letter) => !phase.word.includes(letter)));
+    for (let seed = 0; seed < 200; seed += 1) {
+      const placed = assignLetters(phase, seed);
+      assert.equal(placed.length, phase.word.length + 3);
+      assert.equal(new Set(placed.map((item) => `${item.x},${item.z}`)).size, placed.length);
+    }
   }
 });
 
@@ -168,6 +189,67 @@ function memoryStorage(initial) {
   const values = new Map(initial ? [['trilha-das-letras:progress', initial]] : []);
   return { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) };
 }
+
+test('progresso original e personalizado ficam separados e o salvamento antigo é migrado', () => {
+  const memory = memoryStorage(JSON.stringify({
+    schemaVersion: 1, completedPhaseIds: [1], musicVolume: 0.36,
+    effectsVolume: 0.6, musicMuted: false, effectsMuted: false
+  }));
+  const progress = new GameProgressStorage(15, memory);
+  assert.deepEqual(progress.get().completedPhaseIds, [1]);
+  assert.equal(progress.get().wordMode, 'default');
+  progress.setCustomWords(['CASA', 'BANANA']);
+  assert.equal(progress.get().nextPhase, 1);
+  progress.complete(1);
+  assert.equal(progress.get().nextPhase, 2);
+  const reopened = new GameProgressStorage(15, memory);
+  assert.equal(reopened.get().wordMode, 'custom');
+  assert.deepEqual(reopened.get().customWords, ['CASA', 'BANANA']);
+  assert.deepEqual(reopened.get().completedPhaseIds, [1]);
+  assert.equal(reopened.get().musicVolume, 0.36);
+  reopened.useDefaultWords();
+  assert.deepEqual(reopened.get().completedPhaseIds, [1]);
+  reopened.setCustomWords(['CASA', 'BANANA']);
+  assert.deepEqual(reopened.get().completedPhaseIds, [1]);
+  reopened.setCustomWords(['CASA', 'FLOR']);
+  assert.deepEqual(reopened.get().completedPhaseIds, []);
+  reopened.useDefaultWords();
+  assert.deepEqual(reopened.get().completedPhaseIds, [1]);
+});
+
+test('animações visuais priorizam coleta e dano sem mover o collider', () => {
+  const pose = { position: { y: 0 }, rotation: { x: 0, z: 0 } };
+  const walk = { starts: 0, stops: 0, speedRatio: 1,
+    start() { this.starts += 1; }, stop() { this.stops += 1; }, reset() {} };
+  const animation = new PlayerAnimationController(pose, 6.5);
+  animation.setWalkAnimation(walk);
+  animation.update(0.016, 0, 0, true);
+  assert.equal(animation.currentState(), 'idle');
+  animation.update(0.016, 6.5, 0, true);
+  assert.equal(animation.currentState(), 'walk');
+  assert.equal(walk.starts, 1);
+  animation.react('collect');
+  animation.update(0.016, 6.5, 0, true);
+  assert.equal(animation.currentState(), 'collect');
+  assert.ok(walk.stops > 0);
+  animation.update(0.6, 6.5, 0, true);
+  assert.equal(animation.currentState(), 'walk');
+  animation.update(0.016, 6.5, 5, false);
+  assert.equal(animation.currentState(), 'jump');
+  animation.update(0.016, 6.5, -3, false);
+  assert.equal(animation.currentState(), 'fall');
+  animation.update(0.016, 0, 0, true);
+  assert.equal(animation.currentState(), 'land');
+  animation.react('hit');
+  animation.update(0.016, 0, 0, true);
+  assert.equal(animation.currentState(), 'hit');
+  animation.update(0.6, 0, 0, true);
+  assert.equal(animation.currentState(), 'idle');
+  animation.reset();
+  assert.equal(pose.position.y, 0);
+  assert.equal(pose.rotation.x, 0);
+  assert.equal(pose.rotation.z, 0);
+});
 
 test('progresso desbloqueia em sequência e sobrevive à reabertura', () => {
   const memory = memoryStorage();

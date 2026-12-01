@@ -167,6 +167,22 @@ body {
 .menu-actions { display: flex; flex-direction: column; gap: 4px; align-items: center; }
 .menu-actions button { width: min(280px, 100%); }
 .small-note { font-size: 12px; color: #b7c7af; }
+.word-list-label { display: block; margin-bottom: 8px; text-align: left; font-weight: bold; }
+.word-list-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 190px;
+  padding: 12px;
+  border: 1px solid #78916f;
+  border-radius: 7px;
+  background: #0d1c16;
+  color: #f4f1dc;
+  font: 16px/1.5 "Trebuchet MS", Arial, sans-serif;
+  resize: vertical;
+}
+.word-list-input:focus-visible { outline: 2px solid #a7d68c; }
+.form-error { min-height: 20px; margin: 8px 0; color: #ffba9e; font-size: 13px; }
+.current-word.long-word { gap: 2px; font-size: 15px; }
 .phase-list { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: left; }
 .phase-list button {
   display: flex;

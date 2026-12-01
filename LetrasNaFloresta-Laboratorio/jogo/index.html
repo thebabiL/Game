@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#05070d" />
     <link rel="icon" href="data:," />
     <title>Trilha das Letras</title>
-    <script type="module" crossorigin src="/assets/index-Dued0wst.js"></script>
+    <script type="module" crossorigin src="/assets/index-BityLgSq.js"></script>
     <link rel="modulepreload" crossorigin href="/assets/math.scalar.functions-D-i-XBaP.js">
     <link rel="modulepreload" crossorigin href="/assets/engineStore-BCGLUAAJ.js">
     <link rel="modulepreload" crossorigin href="/assets/domManagement-BqltO0ki.js">
@@ -42,7 +42,7 @@
     <link rel="modulepreload" crossorigin href="/assets/flowGraphBlock-UuZGNF-g.js">
     <link rel="modulepreload" crossorigin href="/assets/flowGraphExecutionBlock-B1BZiCt2.js">
     <link rel="modulepreload" crossorigin href="/assets/flowGraphExecutionBlockWithOutSignal-CzrQBEJu.js">
-    <link rel="stylesheet" crossorigin href="/assets/index-C994iM-y.css">
+    <link rel="stylesheet" crossorigin href="/assets/index-CIWru80H.css">
   </head>
   <body>
     <div id="app">
@@ -60,15 +60,32 @@
       <div id="start-screen" class="screen">
         <div class="screen-card">
           <h1>Trilha das Letras</h1>
-          <p>Explore a floresta e forme quinze palavras na ordem correta.</p>
+          <p id="start-description">Explore a floresta e forme quinze palavras na ordem correta.</p>
+          <p id="word-list-label" class="small-note">Lista original · 15 fases</p>
           <div class="menu-actions">
             <button id="new-game-button" type="button">NOVO JOGO</button>
             <button id="continue-button" type="button">CONTINUAR</button>
             <button id="select-phase-button" type="button">SELECIONAR FASE</button>
+            <button id="custom-words-button" type="button">PERSONALIZAR PALAVRAS</button>
             <button id="settings-button" type="button">CONFIGURAÇÕES</button>
             <button id="instructions-button" type="button">COMO JOGAR</button>
           </div>
           <p id="loading-label" class="small-note">Carregando floresta...</p>
+        </div>
+      </div>
+      <div id="words-screen" class="screen hidden">
+        <div class="screen-card wide-card">
+          <h2>Personalizar palavras</h2>
+          <p>Escreva uma palavra por linha. Adicione, edite ou apague linhas para montar sua sequência.</p>
+          <label class="word-list-label" for="custom-words-input">Palavras da partida</label>
+          <textarea id="custom-words-input" class="word-list-input" rows="10" spellcheck="false" autocapitalize="characters"></textarea>
+          <p class="small-note">Use de 2 a 12 letras por palavra. Alterar a lista reinicia apenas o progresso personalizado.</p>
+          <p id="custom-words-error" class="form-error" role="alert"></p>
+          <div class="menu-actions">
+            <button id="save-words-button" type="button">SALVAR E USAR</button>
+            <button id="default-words-button" type="button">USAR PALAVRAS ORIGINAIS</button>
+            <button id="words-back-button" type="button">VOLTAR</button>
+          </div>
         </div>
       </div>
       <div id="instructions-screen" class="screen hidden">
@@ -129,7 +146,7 @@
       <div id="end-screen" class="screen hidden">
         <div class="screen-card">
           <h2>Você completou o jogo!</h2>
-          <p>Parabéns! As quinze palavras foram formadas.</p>
+          <p id="end-text">Parabéns! As quinze palavras foram formadas.</p>
           <button id="end-menu-button" type="button">MENU PRINCIPAL</button>
         </div>
       </div>

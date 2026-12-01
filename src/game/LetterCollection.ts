@@ -119,6 +119,7 @@ export class LetterCollection {
 
   private updateWordDisplay(): void {
     this.wordDisplay.replaceChildren();
+    this.wordDisplay.classList.toggle("long-word", this.progress.letters().length > 8);
     for (const [index, letter] of [...this.progress.letters()].entries()) {
       const span = document.createElement("span");
       span.textContent = letter;

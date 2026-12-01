@@ -1,7 +1,9 @@
 import type { AudioSettings, SavedProgress } from "./GameProgressStorage";
+import { phases } from "./data/words";
+import { parseCustomWords } from "./GameProgressStorage";
 import type { PhaseConfig } from "./data/words";
 
-type Screen = "none" | "menu" | "instructions" | "phases" | "pause" | "settings" | "phaseComplete" | "gameOver" | "end";
+type Screen = "none" | "menu" | "words" | "instructions" | "phases" | "pause" | "settings" | "phaseComplete" | "gameOver" | "end";
 
 type Actions = {
   newGame: () => void;
@@ -14,6 +16,8 @@ type Actions = {
   pause: () => void;
   audioChanged: (settings: AudioSettings) => void;
   openPhases: () => void;
+  saveWords: (words: readonly string[]) => void;
+  useDefaultWords: () => void;
 };
 
 function required<T extends HTMLElement>(id: string): T {
@@ -25,18 +29,34 @@ function required<T extends HTMLElement>(id: string): T {
 export class GameMenuController {
   private readonly hud = required<HTMLElement>("game-hud");
   private readonly screens: Record<Exclude<Screen, "none">, HTMLElement> = {
-    menu: required("start-screen"), instructions: required("instructions-screen"),
+    menu: required("start-screen"), words: required("words-screen"),
+    instructions: required("instructions-screen"),
     phases: required("phase-screen"), pause: required("pause-screen"),
     settings: required("settings-screen"), phaseComplete: required("phase-complete-screen"),
     gameOver: required("game-over-screen"), end: required("end-screen")
   };
   private settingsReturn: Screen = "menu";
   private audio: AudioSettings;
+  private customWords: string[] = [];
+  private ready = false;
 
   public constructor(private readonly actions: Actions, audio: AudioSettings) {
     this.audio = { ...audio };
     required<HTMLButtonElement>("new-game-button").addEventListener("click", actions.newGame);
     required<HTMLButtonElement>("continue-button").addEventListener("click", actions.continueGame);
+    required<HTMLButtonElement>("custom-words-button").addEventListener("click", () => this.openWords());
+    required<HTMLButtonElement>("save-words-button").addEventListener("click", () => {
+      const result = parseCustomWords(required<HTMLTextAreaElement>("custom-words-input").value);
+      required("custom-words-error").textContent = result.error ?? "";
+      if (result.error !== null) return;
+      actions.saveWords(result.words);
+      this.show("menu");
+    });
+    required<HTMLButtonElement>("default-words-button").addEventListener("click", () => {
+      actions.useDefaultWords();
+      this.show("menu");
+    });
+    required<HTMLButtonElement>("words-back-button").addEventListener("click", () => this.show("menu"));
     required<HTMLButtonElement>("select-phase-button").addEventListener("click", () => {
       actions.openPhases(); this.show("phases");
     });
@@ -69,6 +89,7 @@ export class GameMenuController {
   }
 
   public assetsReady(): void {
+    this.ready = true;
     for (const id of ["new-game-button", "continue-button", "select-phase-button"]) {
       required<HTMLButtonElement>(id).disabled = false;
     }
@@ -76,7 +97,16 @@ export class GameMenuController {
   }
 
   public setContinueAvailable(available: boolean): void {
-    required<HTMLButtonElement>("continue-button").disabled = !available;
+    required<HTMLButtonElement>("continue-button").disabled = !this.ready || !available;
+  }
+
+  public setWordList(mode: "default" | "custom", customWords: readonly string[], total: number): void {
+    this.customWords = [...customWords];
+    const label = mode === "custom" ? "Lista personalizada" : "Lista original";
+    const amount = `${total} ${total === 1 ? "fase" : "fases"}`;
+    required("word-list-label").textContent = `${label} · ${amount}`;
+    required("start-description").textContent = `Explore a floresta e forme ${total} ${total === 1 ? "palavra" : "palavras"} na ordem correta.`;
+    required("end-text").textContent = `Parabéns! ${total === 1 ? "A palavra foi formada" : `As ${total} palavras foram formadas`}.`;
   }
 
   public show(screen: Screen): void {
@@ -120,7 +150,11 @@ export class GameMenuController {
       button.disabled = locked;
       button.className = locked ? "locked" : completed ? "completed" : "";
       const status = locked ? "Bloqueada" : completed ? "Concluída" : "Disponível";
-      button.innerHTML = `<strong>${phase.id}. ${phase.word}</strong><small>${phase.word.length} letras · ${status}</small>`;
+      const title = document.createElement("strong");
+      title.textContent = `${phase.id}. ${phase.word}`;
+      const detail = document.createElement("small");
+      detail.textContent = `${phase.word.length} letras · ${status}`;
+      button.append(title, detail);
       button.addEventListener("click", () => this.actions.selectPhase(index));
       list.append(button);
     }
@@ -139,6 +173,13 @@ export class GameMenuController {
     this.settingsReturn = from;
     this.writeAudio();
     this.show("settings");
+  }
+
+  private openWords(): void {
+    required<HTMLTextAreaElement>("custom-words-input").value =
+      (this.customWords.length > 0 ? this.customWords : phases.map((phase) => phase.word)).join("\n");
+    required("custom-words-error").textContent = "";
+    this.show("words");
   }
 
   private writeAudio(): void {
